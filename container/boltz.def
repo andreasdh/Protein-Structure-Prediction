@@ -69,8 +69,19 @@ From: nvidia/cuda:13.3.1-cudnn-runtime-ubuntu24.04
         cuequivariance-torch \
         cuequivariance-ops-torch-cu12
 
-    # So the same image runs collect.py and compare.py.
-    pip install --no-cache-dir numpy pandas pyyaml gemmi biopython
+    # So the same image runs collect.py and compare.py. pydssp is a
+    # pure-Python secondary-structure assignment needing no binary, so it is
+    # the path that always works; mkdssp below is the reference
+    # implementation and is preferred when present.
+    pip install --no-cache-dir numpy pandas pyyaml gemmi biopython pydssp
+
+    # DSSP: secondary structure from coordinates. The Debian/Ubuntu package
+    # is dssp and installs /usr/bin/mkdssp; older ones installed /usr/bin/dssp.
+    apt-get update
+    apt-get install -y --no-install-recommends dssp \
+        || echo "NOTE: apt could not install dssp; pydssp will be used instead"
+    rm -rf /var/lib/apt/lists/*
+    python3 -c "import pydssp; print('pydssp imports cleanly')"
 
     # Foldseek: structure search, used against AlphaFold DB and ESM Atlas.
     # avx2 suits Fox's AMD EPYC nodes; use the sse2 tarball on older hardware.
@@ -97,6 +108,7 @@ From: nvidia/cuda:13.3.1-cudnn-runtime-ubuntu24.04
         print('torch', torch.__version__)" >> /opt/versions.txt
     echo "cuda_base nvidia/cuda:13.3.1-cudnn-runtime-ubuntu24.04" >> /opt/versions.txt
     echo "foldseek $(foldseek version 2>&1 | tail -1)" >> /opt/versions.txt
+    echo "dssp_binary $(command -v mkdssp || command -v dssp || echo ABSENT)" >> /opt/versions.txt
     # US-align does not always print a version string, so the build date and
     # the source URL are recorded too. An empty version line would otherwise
     # read as a missing binary.

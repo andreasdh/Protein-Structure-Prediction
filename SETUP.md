@@ -608,6 +608,7 @@ and the exact error, and ask. Do not spend a day on an infrastructure problem.
 | `check_reference.py` | every residue number in the config, tested against the structure |
 | `seq_from_structure.py` | the sequence, taken from the structure rather than a FASTA |
 | `make_testcase.py` | the known-answer copies `check_tools.sh` scores |
+| `secondary_structure.py` | strands and helices of a domain, and whether they change between two models |
 | `config.yaml` | sequences, domain boundaries, constructs, run settings |
 | `make_inputs.py` | configuration to Boltz input files |
 | `make_slurm.py` | input files to a job array |

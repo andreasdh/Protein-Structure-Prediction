@@ -65,12 +65,17 @@ RUN pip install \
         cuequivariance-ops-torch-cu12
 
 # Analysis dependencies, so the same image runs collect.py and compare.py.
+# pydssp is a pure-Python secondary-structure assignment: it needs no binary,
+# so it is the path that always works. mkdssp below is the reference
+# implementation and is preferred when present, the same arrangement as
+# OpenStructure against the CA-lDDT in compare.py.
 RUN pip install \
         numpy \
         pandas \
         pyyaml \
         gemmi \
-        biopython
+        biopython \
+        pydssp
 
 # --- structure comparison and search tools ---------------------------------
 # Both are single static binaries with no dependencies, so they cost almost
@@ -96,6 +101,27 @@ RUN curl -sSL -o /tmp/USalign.cpp \
     && rm /tmp/USalign.cpp \
     && USalign -h > /dev/null && echo "USalign built"
 
+# DSSP: secondary structure from coordinates (Kabsch & Sander 1983). Used to
+# ask whether a domain has REFOLDED or merely moved, by comparing the strand
+# and helix inventory of two models.
+#
+# The Debian/Ubuntu package is called dssp and installs /usr/bin/mkdssp;
+# older versions installed /usr/bin/dssp. The package name could not be
+# verified when this was written, so this layer must not be allowed to fail
+# quietly: if apt cannot provide it, the build still proceeds, and the check
+# below records which route exists. pydssp above covers the gap either way.
+RUN apt-get update \
+    && (apt-get install -y --no-install-recommends dssp \
+        || echo "NOTE: apt could not install dssp; pydssp will be used instead") \
+    && rm -rf /var/lib/apt/lists/*
+
+# At least one assignment route must work, or the build is wrong.
+RUN set -e; \
+    if command -v mkdssp > /dev/null; then echo "mkdssp: $(command -v mkdssp)"; \
+    elif command -v dssp > /dev/null; then echo "dssp: $(command -v dssp)"; \
+    else echo "no DSSP binary; checking pydssp"; fi; \
+    python3 -c "import pydssp; print('pydssp imports cleanly')"
+
 # Prove the thing actually imports, at build time rather than on the cluster.
 # This is the check that would have caught the 22.04 problem in CI.
 RUN boltz --help > /dev/null && echo "boltz imports cleanly"
@@ -111,6 +137,7 @@ RUN pip list --format=freeze > /opt/versions.txt \
         print('torch', torch.__version__)" >> /opt/versions.txt \
     && echo "cuda_base nvidia/cuda:13.3.1-cudnn-runtime-ubuntu24.04" >> /opt/versions.txt \
     && echo "foldseek $(foldseek version 2>&1 | tail -1)" >> /opt/versions.txt \
+    && echo "dssp_binary $(command -v mkdssp || command -v dssp || echo ABSENT)" >> /opt/versions.txt \
     && echo "USalign $(USalign -h 2>&1 | grep -oiE 'version[: ]*[0-9]+' \
          | head -1 || true) built $(date -u +%F) from \
          zhanggroup.org/US-align/bin/module/USalign.cpp" >> /opt/versions.txt
