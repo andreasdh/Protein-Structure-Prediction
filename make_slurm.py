@@ -35,11 +35,18 @@ set -euo pipefail
 #   account     ->  projects
 # The defaults in config.yaml are guesses.
 
-module --quiet purge
-# Adjust to whatever your Boltz install needs. A container is usually cleaner:
-#   apptainer exec --nv boltz.sif boltz predict ...
-# module load Python/3.11
-# source /projects/{account}/venvs/boltz/bin/activate
+# The repository this job was submitted from, so the wrapper and the
+# environment come from one known place rather than from whatever the shell
+# happened to have.
+REPO="${{SLURM_SUBMIT_DIR:-$PWD}}"
+cd "$REPO"
+
+# env.sh loads the module, activates the virtual environment and sets the
+# image paths, in the one order that works. Do not hand-roll a module load
+# here: a venv activated without its module fails with
+# "libpython3.12.so.1.0: cannot open shared object file".
+# shellcheck disable=SC1091
+source "$REPO/env.sh"
 
 export BOLTZ_CACHE={cache}
 
@@ -60,7 +67,11 @@ OUT={outdir}/${{STEM}}/seed${{SEED}}
 mkdir -p "$OUT"
 echo "task ${{SLURM_ARRAY_TASK_ID}}: $YAML seed $SEED -> $OUT"
 
-boltz predict "$YAML" \\
+# Through the wrapper, not bare `boltz`. Boltz lives inside the container, so
+# a bare call fails with "command not found" on every array task, after the
+# job has already queued and started. The wrapper finds the image from
+# $BOLTZ_IMAGE and falls back to a local environment, and says which it used.
+"$REPO/boltz_run.sh" predict "$YAML" \\
     --out_dir "$OUT" \\
     --seed "$SEED" \\
     --diffusion_samples {samples} \\

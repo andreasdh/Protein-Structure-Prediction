@@ -60,6 +60,61 @@ except ImportError:
 
 # ---------------------------------------------------------------- structure IO
 
+def ca_chains(path):
+    """Distinct chain ids among the CA atoms, as a sorted list.
+
+    read_ca() with chain=None concatenates every chain and keeps each one's
+    own residue numbers. For a single-chain model that is what you want. For
+    a two-chain model it is silently wrong: Boltz numbers each protein entity
+    from 1, so the second chain's residue 1 is matched against the
+    reference's residue 1, and a C-terminal fragment gets scored against
+    BTF1. The scores come out plausible and mean nothing.
+
+    mode_reference() calls this and refuses rather than producing those
+    numbers.
+    """
+    if not os.path.exists(path):
+        return []
+    seen = set()
+    if path.endswith((".pdb", ".ent")):
+        for line in open(path):
+            if line.startswith("ENDMDL"):
+                break
+            if line.startswith("ATOM") and line[12:16].strip() == "CA":
+                seen.add(line[21])
+        return sorted(seen)
+
+    nums, xyz, _ = read_ca(path)          # parses the loop once
+    if xyz is None:
+        return []
+    cols, rows, in_loop, header = [], [], False, True
+    with open(path) as fh:
+        for line in fh:
+            s = line.strip()
+            if s.startswith("_atom_site."):
+                in_loop, header = True, True
+                cols.append(s.split(".", 1)[1])
+                continue
+            if in_loop:
+                if header and (s.startswith("_") or s.startswith("loop_")):
+                    continue
+                if not s or s.startswith("#") or s.startswith("loop_"):
+                    if rows:
+                        break
+                    continue
+                header = False
+                rows.append(s.split())
+    i_ch = next((cols.index(c) for c in ("auth_asym_id", "label_asym_id")
+                 if c in cols), None)
+    i_atom = cols.index("label_atom_id") if "label_atom_id" in cols else None
+    if i_ch is None or i_atom is None:
+        return []
+    for r in rows:
+        if len(r) > max(i_ch, i_atom) and r[i_atom].strip('"') == "CA":
+            seen.add(r[i_ch])
+    return sorted(seen)
+
+
 def read_ca(path, chain=None):
     """Return (resnums, coords Nx3, bfactors) for CA atoms of the first model."""
     if not os.path.exists(path):
@@ -544,6 +599,22 @@ def mode_reference(df, ref_path, ref_chain, cfg, calib_path,
         cif = r.get("cif")
         if not isinstance(cif, str) or not os.path.exists(cif):
             continue
+        chs = ca_chains(cif)
+        if len(chs) > 1:
+            print(f"   SKIPPED {os.path.basename(cif)}: {len(chs)} chains "
+                  f"({', '.join(chs)}).", file=sys.stderr)
+            print(f"           This script scores a single chain against a "
+                  f"single-chain reference.\n"
+                  f"           Each chain carries its own numbering from 1, so "
+                  f"scoring them together\n"
+                  f"           matches a C-terminal fragment against BTF1 and "
+                  f"returns plausible\n"
+                  f"           numbers that mean nothing. Score two-chain "
+                  f"constructs with a script\n"
+                  f"           that maps each chain to its reference range "
+                  f"explicitly.", file=sys.stderr)
+            continue
+
         mn, mx, mb = read_ca(cif)
         if mx is None:
             continue
